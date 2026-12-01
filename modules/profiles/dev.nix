@@ -61,53 +61,62 @@ in
       ln -sfn ${pkgs.python3}/bin/python3 /usr/local/bin/python3.${lib.versions.majorMinor pkgs.python3.version}
     '';
 
-    environment.systemPackages = with pkgs; [
-      # Python
-      python3Packages.pip
-      python3Packages.virtualenv
-      python3Packages.ipython
-      python3Packages.pytest
-      uv
-      ruff
-      pyright
+    environment.systemPackages =
+      with pkgs;
+      [
+        # Python
+        python3Packages.pip
+        python3Packages.virtualenv
+        python3Packages.ipython
+        python3Packages.pytest
+        uv
+        ruff
+        pyright
 
-      # Rust
-      rustc
-      cargo
-      clippy
-      rustfmt
-      rust-analyzer
-      cargo-watch
-      cargo-edit
+        # Rust
+        rustc
+        cargo
+        clippy
+        rustfmt
+        rust-analyzer
+        cargo-watch
+        cargo-edit
 
-      # C / C++
-      gcc
-      clang
-      clang-tools
-      cmake
-      ninja
-      gnumake
-      pkg-config
-      gdb
-      valgrind
-      autoconf
-      automake
-      libtool
-      bear
-      ccache
+        # C / C++
+        gcc
+        clang
+        clang-tools
+        cmake
+        ninja
+        gnumake
+        pkg-config
+        gdb
+        valgrind
+        autoconf
+        automake
+        libtool
+        bear
+        ccache
 
-      # Hardware tools
-      esptool
+        # Hardware tools
+        esptool
 
-      # Native dependencies useful for Rust/C projects
-      openssl
+        # Native dependencies useful for Rust/C projects
+        openssl
 
-      (writeShellScriptBin "pycharm-fetch" ''
-        export PATH="${lib.makeBinPath [ curl coreutils nix bash ]}:$PATH"
-        exec ${bash}/bin/bash ${../../scripts/pycharm-fetch.sh} "$@"
-      '')
-    ]
-    ++ lib.optionals (cfg.pycharm == "oss") [ pkgs.jetbrains.pycharm-oss ]
-    ++ lib.optionals (cfg.pycharm == "full") [ fullPycharm ];
+        (writeShellScriptBin "pycharm-fetch" ''
+          export PATH="${
+            lib.makeBinPath [
+              curl
+              coreutils
+              nix
+              bash
+            ]
+          }:$PATH"
+          exec ${bash}/bin/bash ${../../scripts/pycharm-fetch.sh} "$@"
+        '')
+      ]
+      ++ lib.optionals (cfg.pycharm == "oss") [ pkgs.jetbrains.pycharm-oss ]
+      ++ lib.optionals (cfg.pycharm == "full") [ fullPycharm ];
   };
 }

@@ -449,7 +449,15 @@
         '';
 
       nixosConfigurations.nixos = nixpkgs.lib.nixosSystem {
-        specialArgs = { inherit inputs username theme themeName winapps; };
+        specialArgs = {
+          inherit
+            inputs
+            username
+            theme
+            themeName
+            winapps
+            ;
+        };
 
         modules = [
           ./configuration.nix

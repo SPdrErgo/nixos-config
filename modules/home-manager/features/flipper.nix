@@ -16,10 +16,12 @@ let
     xz
   ];
 
-  wrap = name: script: pkgs.writeShellScriptBin name ''
-    export PATH="${lib.makeBinPath runtime}:$PATH"
-    exec ${pkgs.bash}/bin/bash ${script} "$@"
-  '';
+  wrap =
+    name: script:
+    pkgs.writeShellScriptBin name ''
+      export PATH="${lib.makeBinPath runtime}:$PATH"
+      exec ${pkgs.bash}/bin/bash ${script} "$@"
+    '';
 in
 {
   home.packages = [

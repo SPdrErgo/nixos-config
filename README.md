@@ -1,22 +1,77 @@
 # NixOS 26.05 reference config
 
+[![NixOS](https://img.shields.io/badge/NixOS-26.05-5277C3?logo=nixos&logoColor=white)](https://nixos.org)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 Flake для **NixOS 26.05**: **niri** (Wayland) + **noctalia**, home-manager, Zen Browser, Zed,
 Catppuccin/starship, yazi/Thunar, udiskie. Десктопных окружений (KDE/GNOME) нет —
 сессия одна, niri.
 
+## Содержание
+
+- [Структура](#структура)
+- [Что внутри](#что-внутри)
+- [Скрипты](#скрипты)
+- [Установка одной командой (NixOS уже установлена)](#установка-одной-командой-nixos-уже-установлена)
+- [Minimal ISO: установка одной командой](#minimal-iso-установка-одной-командой)
+- [Установка с нуля (вручную, с ISO)](#установка-с-нуля-вручную-с-iso)
+- [SSH](#ssh)
+- [Горячие клавиши (niri)](#горячие-клавиши-niri)
+- [Обои (noctalia)](#обои-noctalia)
+- [Экран входа (ly)](#экран-входа-ly)
+- [Обновление системы через git](#обновление-системы-через-git)
+- [Бинарные кеши](#бинарные-кеши)
+- [Темы](#темы)
+- [Офисные пакеты](#офисные-пакеты)
+- [WinApps (Windows-приложения)](#winapps-windows-приложения)
+- [Офлайн-программы с флешки (`usb-install`)](#офлайн-программы-с-флешки-usb-install)
+- [Среды разработки и Steam](#среды-разработки-и-steam)
+- [Установка программ вручную](#установка-программ-вручную)
+- [Flipper Zero: прошивка, приложения, базы](#flipper-zero-прошивка-приложения-базы)
+- [Если при входе в niri просит пароль](#если-при-входе-в-niri-просит-пароль)
+- [niri в виртуальной машине](#niri-в-виртуальной-машине)
+- [Лицензия](#лицензия)
+
+## Структура
+
+```text
+.
+├── flake.nix                       # inputs, установщики, nixosConfigurations
+├── flake.lock
+├── configuration.nix               # система: boot, сеть, niri, pipewire, кеши, GC
+├── home.nix                        # пользователь: shell, niri, noctalia, приложения
+├── themes.nix                      # палитры тем
+├── user.nix                        # имя пользователя по умолчанию
+├── assets/
+│   ├── wallpapers/                 # обои, которые попадают в git
+│   └── wallpapers-local/           # локальные обои (gitignore)
+├── modules/
+│   ├── home-manager/
+│   │   ├── wallpapers.nix          # линкует обои в ~/.config/wallpapers
+│   │   └── features/               # flipper, network, usb-install, winapps, noctalia
+│   ├── profiles/                   # dev, office, winapps, happ, ctf
+│   └── nix-security-box/           # generic, windows, ldap
+├── pkgs/                           # happ, zapret-gui
+├── scripts/                        # rebuild, theme, caches, install, flipper…
+└── README.md
+```
+
+Машино-специфичные файлы в git не попадают: `hardware-configuration.nix`,
+`user-local.nix`, `theme-local.nix` и `assets/wallpapers-local/` перечислены в
+`.gitignore`.
+
 ## Что внутри
 
-| Файл | Назначение |
+| Путь | Назначение |
 |---|---|
 | `flake.nix` | inputs: nixpkgs 26.05, home-manager, niri-flake, noctalia (cachix), zen-browser; установщики `install` / `install-iso` |
-| `user.nix` | имя пользователя по умолчанию (установщик пишет `user-local.nix`, который этот файл перекрывает) |
 | `configuration.nix` | система: boot, сеть, niri, pipewire, кеши, GC (SSH выключен) |
 | `home.nix` | пользователь: zsh/starship/zoxide, niri, noctalia (бар, лаунчер, обои), терминалы, Zen, Zed, yazi/Thunar, udiskie, `nh` |
-| обои | не хранятся в репозитории: их показывает noctalia, папка по умолчанию `~/Pictures` |
-| `hardware-configuration.nix` | **не хранится в репозитории** — генерируется на каждой машине (`nixos-generate-config`) |
-| `user-local.nix` | **не хранится в репозитории** — машино-специфичное имя пользователя |
+| `user.nix` | имя пользователя по умолчанию (установщик пишет `user-local.nix`, который этот файл перекрывает) |
 | `themes.nix` | палитры тем (catppuccin mocha/latte, everforest, gruvbox, ascii) |
-| `modules/home-manager/shared/wallpapers/` | обои, которые линкуются в `~/.config/wallpapers` |
+| `assets/wallpapers/` | обои, которые линкуются в `~/.config/wallpapers` |
+| `assets/wallpapers-local/` | **не хранится в репозитории** — локальные обои, подхватываются при сборке |
+| `modules/home-manager/wallpapers.nix` | объединяет `assets/wallpapers*` и линкует в `~/.config/wallpapers` |
 | `modules/home-manager/features/desktop/noctalia.nix` | noctalia: обои, тема из обоев, бар/лаунчер |
 | `modules/home-manager/features/usb-install.nix` | ставит `usb-install`, добавляет PATH для офлайн-программ |
 | `modules/profiles/office.nix` | LibreOffice, OnlyOffice, шрифты и spellcheck |
@@ -24,13 +79,32 @@ Catppuccin/starship, yazi/Thunar, udiskie. Десктопных окружени
 | `modules/profiles/dev.nix` | среды разработки: Python, Rust, C/C++ |
 | `scripts/usb-install.sh` | офлайн-установка программ с флешки |
 | `scripts/pycharm-fetch.sh` | пингует зеркала и качает PyCharm с проверкой hash |
-| `theme-local.nix` | **не хранится в репозитории** — выбранная тема (пишется `theme <name>`) |
 | `starship-catppuccin-powerline.toml` | пресет Starship |
-| `scripts/install`-скрипты | `rebuild.sh` (пересборка), `nix-caches.sh` (выбор живого кеша), `adopt-git.sh` (перевести уже установленную систему на git), `cached-build.sh` |
+| `hardware-configuration.nix` | **не хранится в репозитории** — генерируется на каждой машине (`nixos-generate-config`) |
+| `user-local.nix` | **не хранится в репозитории** — машино-специфичное имя пользователя |
+| `theme-local.nix` | **не хранится в репозитории** — выбранная тема (пишется `theme <name>`) |
 
 Пользователь создаётся при установке: имя вводится в установщике и пишется в `user-local.nix`
 (по умолчанию `nixos`), группы `wheel`/`networkmanager`, шелл zsh, пароль задаётся там же.
 SSH по умолчанию **выключен**.
+
+## Скрипты
+
+Все скрипты лежат плоско в `scripts/`, потому что на них ссылаются абсолютные пути
+алиасов (`/etc/nixos/scripts/…`). Логически они делятся на три группы:
+
+| Группа | Скрипт | Назначение |
+|---|---|---|
+| система | `rebuild.sh` | пересборка через самый быстрый доступный кеш |
+| система | `cached-build.sh` | сборка до первого `nixos-rebuild switch` |
+| система | `nix-caches.sh` | список/пинг кешей, `--keys` печатает trust-ключи |
+| система | `adopt-git.sh` | перевод уже установленной системы на git |
+| система | `theme.sh` | выбор темы и пересборка |
+| инструменты | `usb-install.sh` | офлайн-установка программ с флешки |
+| инструменты | `pycharm-fetch.sh` | скачивание полного PyCharm с проверкой hash |
+| Flipper | `flipper-info.sh` | определить прошивку/тег |
+| Flipper | `flipper-setup.sh` | разложить `.fap`/базы на SD |
+| Flipper | `flipper-aio-flash.sh` | прошить AIO-плату (ESP32) |
 
 ## Установка одной командой (NixOS уже установлена)
 
@@ -156,7 +230,7 @@ services.openssh = {
 
 ## Обои (noctalia)
 
-Обои **лежат в репозитории** (`modules/home-manager/shared/wallpapers`) и при сборке линкуются в
+Обои **лежат в репозитории** (`assets/wallpapers`) и при сборке линкуются в
 `~/.config/wallpapers` — ничего не скачивается, установка/пересборка остаются быстрыми.
 
 Noctalia при старте сразу ставит дефолтные обои (`everforest_robin.png`), дальше:
@@ -173,17 +247,17 @@ Noctalia при старте сразу ставит дефолтные обои
 1. **В репозиторий** (попадёт в git, доступно на всех машинах):
 
    ```bash
-   cp ~/Downloads/*.jpg /etc/nixos/modules/home-manager/shared/wallpapers/
-   cd /etc/nixos && git add modules/home-manager/shared/wallpapers && \
+   cp ~/Downloads/*.jpg /etc/nixos/assets/wallpapers/
+   cd /etc/nixos && git add assets/wallpapers && \
      git commit -m "wallpapers" && rebuild
    ```
 
-2. **Локально, без git** — положи файлы в `/etc/nixos/modules/home-manager/shared/wallpapers-local/`
+2. **Локально, без git** — положи файлы в `/etc/nixos/assets/wallpapers-local/`
    (папка в `.gitignore`, подхватывается при сборке):
 
    ```bash
-   mkdir -p /etc/nixos/modules/home-manager/shared/wallpapers-local
-   cp ~/Downloads/*.jpg /etc/nixos/modules/home-manager/shared/wallpapers-local/
+   mkdir -p /etc/nixos/assets/wallpapers-local
+   cp ~/Downloads/*.jpg /etc/nixos/assets/wallpapers-local/
    rebuild
    ```
 
@@ -192,7 +266,7 @@ Noctalia при старте сразу ставит дефолтные обои
 (провайдер `/wall`).
 
 > Внешние банки обоев (например `makccr/wallpapers`, как в референсе) можно добавить
-> `pkgs.fetchFromGitHub` в `modules/home-manager/shared/default.nix`, но это сотни мегабайт
+> `pkgs.fetchFromGitHub` в `modules/home-manager/wallpapers.nix`, но это сотни мегабайт
 > и заметно медленнее при первой сборке — поэтому по умолчанию их нет.
 
 ## Экран входа (ly)
@@ -611,3 +685,7 @@ niri требует GPU с EGL/GBM и **не умеет software-рендери�
   например группа `libvirt-qemu`).
 
 Проверка в госте: должен существовать `/dev/dri/renderD128`.
+
+## Лицензия
+
+[MIT](LICENSE) — используйте, изменяйте и распространяйте свободно.

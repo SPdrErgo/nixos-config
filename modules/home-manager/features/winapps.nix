@@ -30,13 +30,13 @@ in
   home.file.".config/winapps/winapps.conf.example".text = example;
 
   home.activation.winappsConfig = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    conf="$HOME/.config/winapps/winapps.conf"
-    if [ ! -f "$conf" ]; then
-      mkdir -p "$HOME/.config/winapps"
-      cat > "$conf" <<'WINAPPS_CONF_EOF'
-${example}
-WINAPPS_CONF_EOF
-      chmod 600 "$conf"
-    fi
+        conf="$HOME/.config/winapps/winapps.conf"
+        if [ ! -f "$conf" ]; then
+          mkdir -p "$HOME/.config/winapps"
+          cat > "$conf" <<'WINAPPS_CONF_EOF'
+    ${example}
+    WINAPPS_CONF_EOF
+          chmod 600 "$conf"
+        fi
   '';
 }

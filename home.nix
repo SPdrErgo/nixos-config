@@ -30,7 +30,7 @@ in
 
 {
   imports = [
-    ./modules/home-manager/shared
+    ./modules/home-manager/wallpapers.nix
     ./modules/home-manager/features/desktop/noctalia.nix
     ./modules/home-manager/features/usb-install.nix
     ./modules/home-manager/features/winapps.nix
@@ -294,10 +294,28 @@ in
         # Apps
         (spawn "Mod+Return" [ "alacritty" ])
         # Application search / launcher is provided by noctalia.
-        // (spawn "Mod+D" [ "noctalia" "msg" "panel-toggle" "launcher" ])
-        // (spawn "Mod+Shift+B" [ "noctalia" "msg" "panel-toggle" "wallpaper" ])
-        // (spawn "Mod+Shift+W" [ "noctalia" "msg" "wallpaper-random" ])
-        // (spawn "Mod+Shift+T" [ "noctalia" "msg" "theme-mode-toggle" ])
+        // (spawn "Mod+D" [
+          "noctalia"
+          "msg"
+          "panel-toggle"
+          "launcher"
+        ])
+        // (spawn "Mod+Shift+B" [
+          "noctalia"
+          "msg"
+          "panel-toggle"
+          "wallpaper"
+        ])
+        // (spawn "Mod+Shift+W" [
+          "noctalia"
+          "msg"
+          "wallpaper-random"
+        ])
+        // (spawn "Mod+Shift+T" [
+          "noctalia"
+          "msg"
+          "theme-mode-toggle"
+        ])
         // (spawn "Mod+E" [
           "alacritty"
           "-e"
@@ -513,6 +531,6 @@ in
     nh
     obsidian
     telegram-desktop
-    opencode 
+    opencode
   ];
 }

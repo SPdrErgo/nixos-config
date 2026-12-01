@@ -1,6 +1,6 @@
 # Noctalia: bar, panels, launcher, wallpaper and shell theme.
 #
-# Wallpapers come from ~/.config/wallpapers (see ../shared/default.nix) and the
+# Wallpapers come from ~/.config/wallpapers (see ../../wallpapers.nix) and the
 # shell palette is generated from the current wallpaper, so changing the
 # wallpaper also recolours noctalia.
 { config, ... }:

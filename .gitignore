@@ -1,10 +1,22 @@
+# Nix / home-manager build output
 result
 result-*
 *.hm-backup
-.direnv/
 build*.log
+.direnv/
+
+# Machine-specific files, generated on install (never commit these)
 hardware-configuration.nix
 user-local.nix
 theme-local.nix
-wallpapers-local/
+
+# Extra wallpapers kept out of git
+assets/wallpapers-local/
+
+# Large local sources
 pycharm-src.tar.gz
+
+# Editor / OS cruft
+.DS_Store
+*.swp
+*~
