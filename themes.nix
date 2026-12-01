@@ -105,29 +105,31 @@
     lyAnimation = "gameoflife";
   };
 
-  # Classic green phosphor terminal look; `ly` shows the matrix rain here.
+  # Soft neutral gray; transparent terminal, no neon green.
+  # `ly` keeps the calm Game of Life animation instead of matrix rain.
   ascii = {
-    bg = "000000";
-    fg = "33ff66";
-    selection = "003311";
-    black = "001100";
-    red = "ff5555";
-    green = "33ff66";
-    yellow = "ffff55";
-    blue = "55aaff";
-    magenta = "ff77ff";
-    cyan = "55ffff";
-    white = "ccffcc";
-    brightBlack = "005522";
-    brightRed = "ff7777";
-    brightGreen = "66ff99";
-    brightYellow = "ffff99";
-    brightBlue = "88ccff";
-    brightMagenta = "ffaaff";
-    brightCyan = "99ffff";
-    brightWhite = "eaffea";
-    accent = "33ff66";
-    cursor = "33ff66";
-    lyAnimation = "matrix";
+    bg = "1b1d20";
+    fg = "c9ccd1";
+    selection = "3a3f46";
+    black = "2a2d31";
+    red = "b08a8a";
+    green = "9fae9f";
+    yellow = "c0b48f";
+    blue = "8f9fba";
+    magenta = "b09bb3";
+    cyan = "8faeb2";
+    white = "d0d2d6";
+    brightBlack = "5a5f66";
+    brightRed = "c7a3a3";
+    brightGreen = "b7c2b7";
+    brightYellow = "d0c6a8";
+    brightBlue = "a8b4c8";
+    brightMagenta = "c4b3c6";
+    brightCyan = "a8c0c3";
+    brightWhite = "eceef1";
+    accent = "aeb4bb";
+    cursor = "d5d8dc";
+    opacity = 0.88;
+    lyAnimation = "gameoflife";
   };
 }

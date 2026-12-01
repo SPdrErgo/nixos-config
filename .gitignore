@@ -7,3 +7,4 @@ hardware-configuration.nix
 user-local.nix
 theme-local.nix
 wallpapers-local/
+pycharm-src.tar.gz

@@ -37,7 +37,7 @@
         transition_on_startup = true;
         default.path = "${config.xdg.configHome}/wallpapers/everforest_robin.png";
         automation = {
-          enabled = true;
+          enabled = false;
           interval_seconds = 120;
           order = "random";
           recursive = true;
@@ -49,7 +49,7 @@
         mode = "dark";
         source = "wallpaper";
         builtin = "Noctalia";
-        wallpaper_scheme = "m3-tonal-spot";
+        wallpaper_scheme = "muted";
       };
 
       lockscreen.enabled = true;

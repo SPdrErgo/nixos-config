@@ -13,7 +13,29 @@
 }:
 
 {
-  imports = lib.optional (builtins.pathExists ./hardware-configuration.nix) ./hardware-configuration.nix;
+  imports = [
+    ./modules/profiles/dev.nix
+    ./modules/profiles/office.nix
+    ./modules/profiles/winapps.nix
+    ./modules/profiles/happ.nix
+    ./modules/profiles/ctf.nix
+    ./modules/nix-security-box/windows.nix
+    ./modules/nix-security-box/generic.nix
+    ./modules/nix-security-box/ldap.nix
+  ]
+  ++ lib.optional (builtins.pathExists ./hardware-configuration.nix) ./hardware-configuration.nix;
+
+  # --- Profiles -----------------------------------------------------------
+  # Toggle optional package sets here. Disable a profile to rebuild without
+  # those packages at all (they leave the system closure on the next switch).
+  profiles = {
+    dev.enable = true;
+    office.enable = true;
+    winapps.enable = true;
+    happ.enable = true;
+    ctf.enable = true;
+    ctf.heavy.enable = true;
+  };
 
   # --- Boot ---------------------------------------------------------------
   boot.loader.systemd-boot.enable = true;
@@ -75,6 +97,15 @@
   services.gvfs.enable = true;
   services.udisks2.enable = true;
 
+  # Flipper Zero USB access without root (QFlipper ships udev rules).
+  services.udev.packages = [ pkgs.qFlipper ];
+
+  # ESP32-S2 (AIO board) and CP210x serial ports: grant the active user access.
+  services.udev.extraRules = ''
+    SUBSYSTEM=="tty", ATTRS{idVendor}=="303a", TAG+="uaccess"
+    SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", TAG+="uaccess"
+  '';
+
   # Niri (Wayland session, started by the `ly` display manager).
   programs.niri.enable = true;
 
@@ -92,6 +123,43 @@
     });
   '';
 
+  # --- Graphics / gaming --------------------------------------------------
+  # 32-bit graphics are required by Steam and many Wine/Proton games.
+  hardware.graphics = {
+    enable = true;
+    enable32Bit = true;
+  };
+  programs.steam.enable = true;
+
+  # Native NixOS zapret service. Portable-mode GUIs are gone: this runs
+  # nfqws as a hardened systemd unit and installs the NFQUEUE rules itself.
+  # Tune params for your ISP with:
+  #   nix-shell -p iptables zapret --command blockcheck
+  services.zapret = {
+    enable = true;
+    whitelist = [
+      "youtube.com"
+      "googlevideo.com"
+      "ytimg.com"
+      "youtu.be"
+      "discord.com"
+      "discord.gg"
+      "discordapp.com"
+      "discordapp.net"
+      "discord.media"
+      "gateway.discord.gg"
+      "cdn.discordapp.com"
+    ];
+    params = [
+      "--dpi-desync=fake,disorder2"
+      "--dpi-desync-ttl=1"
+      "--dpi-desync-autottl=2"
+    ];
+    httpSupport = true;
+    httpMode = "first";
+    udpSupport = false;
+  };
+
   # --- Audio --------------------------------------------------------------
   services.pulseaudio.enable = false;
   security.rtkit.enable = true;
@@ -102,6 +170,12 @@
     pulse.enable = true;
   };
 
+  # --- Power --------------------------------------------------------------
+  # Noctalia's battery widget and control-center power tab read UPower over
+  # D-Bus; without this service the widget hides itself.
+  services.upower.enable = true;
+  services.power-profiles-daemon.enable = true;
+
   # --- Users --------------------------------------------------------------
   # Username comes from ./user-local.nix (installer) or ./user.nix (default).
   users.users.${username} = {
@@ -110,6 +184,7 @@
     extraGroups = [
       "networkmanager"
       "wheel"
+      "dialout"
     ];
     shell = pkgs.zsh;
   };
@@ -147,12 +222,14 @@
       "https://cache.nixos.org/?priority=40"
       "https://niri.cachix.org/?priority=50"
       "https://noctalia.cachix.org/?priority=60"
+      "https://winapps.cachix.org/?priority=70"
       "https://mirror.sjtu.edu.cn/nix-channels/store?priority=90"
     ];
     trusted-public-keys = [
       "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
       "niri.cachix.org-1:Wv0OmO7PsuocRKzfDoJ3mulSl7Z6oezYhGhR+3W2964="
       "noctalia.cachix.org-1:pCOR47nnMEo5thcxNDtzWpOxNFQsBRglJzxWPp3dkU4="
+      "winapps.cachix.org-1:HI82jWrXZsQRar/PChgIx1unmuEsiQMQq+zt05CD36g="
     ];
   };
 
@@ -193,10 +270,15 @@
     gcc
     gnumake
 
-    # CTF / security basics
-    nmap
-    tcpdump
-    exiftool
+    # network / DPI bypass (nfqws/tpws need root)
+    zapret
+    amneziawg-tools
+    amneziawg-go
+
+    # hardware / devices
+    qFlipper
+
+    # CTF / security tools come from profiles.ctf (modules/profiles/ctf.nix).
   ];
 
   # --- Misc ---------------------------------------------------------------

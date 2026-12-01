@@ -32,6 +32,10 @@ in
   imports = [
     ./modules/home-manager/shared
     ./modules/home-manager/features/desktop/noctalia.nix
+    ./modules/home-manager/features/usb-install.nix
+    ./modules/home-manager/features/winapps.nix
+    ./modules/home-manager/features/network.nix
+    ./modules/home-manager/features/flipper.nix
   ];
 
   home.username = username;
@@ -56,6 +60,7 @@ in
   programs.alacritty = {
     enable = true;
     settings = {
+      window.opacity = theme.opacity or 1.0;
       colors = {
         primary = {
           background = "#${theme.bg}";
@@ -228,6 +233,7 @@ in
 
       spawn-at-startup = [
         { argv = [ "noctalia" ]; }
+        { argv = [ "${pkgs.polkit_gnome}/libexec/polkit-gnome-authentication-agent-1" ]; }
       ];
 
       xwayland-satellite = {
@@ -489,6 +495,7 @@ in
     wl-clipboard
     swaylock
     xwayland-satellite
+    polkit_gnome
 
     # GUI file manager (Thunar + thumbnails + removable media)
     thunar
@@ -506,5 +513,6 @@ in
     nh
     obsidian
     telegram-desktop
+    opencode 
   ];
 }

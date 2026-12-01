@@ -19,6 +19,16 @@
     };
 
     zen-browser.url = "github:0xc000022070/zen-browser-flake";
+
+    nix-security-box = {
+      url = "github:fabaff/nix-security-box";
+      flake = false;
+    };
+
+    winapps = {
+      url = "github:winapps-org/winapps";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -26,6 +36,7 @@
       self,
       nixpkgs,
       home-manager,
+      winapps,
       ...
     }@inputs:
     let
@@ -53,7 +64,7 @@
 
       # cache.nixos.org has to stay in this list: `--option trusted-public-keys`
       # replaces the defaults, it does not extend them.
-      cacheKeys = "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= niri.cachix.org-1:Wv0OmO7PsuocRKzfDoJ3mulSl7Z6oezYhGhR+3W2964= noctalia.cachix.org-1:pCOR47nnMEo5thcxNDtzWpOxNFQsBRglJzxWPp3dkU4=";
+      cacheKeys = "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= niri.cachix.org-1:Wv0OmO7PsuocRKzfDoJ3mulSl7Z6oezYhGhR+3W2964= noctalia.cachix.org-1:pCOR47nnMEo5thcxNDtzWpOxNFQsBRglJzxWPp3dkU4= winapps.cachix.org-1:HI82jWrXZsQRar/PChgIx1unmuEsiQMQq+zt05CD36g=";
 
       # Shared by both installers: copy the flake source into $1 and turn it
       # into a git checkout of repoUrl, so the installed system can be updated
@@ -438,7 +449,7 @@
         '';
 
       nixosConfigurations.nixos = nixpkgs.lib.nixosSystem {
-        specialArgs = { inherit inputs username theme themeName; };
+        specialArgs = { inherit inputs username theme themeName winapps; };
 
         modules = [
           ./configuration.nix

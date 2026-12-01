@@ -18,6 +18,12 @@ Catppuccin/starship, yazi/Thunar, udiskie. Десктопных окружени
 | `themes.nix` | палитры тем (catppuccin mocha/latte, everforest, gruvbox, ascii) |
 | `modules/home-manager/shared/wallpapers/` | обои, которые линкуются в `~/.config/wallpapers` |
 | `modules/home-manager/features/desktop/noctalia.nix` | noctalia: обои, тема из обоев, бар/лаунчер |
+| `modules/home-manager/features/usb-install.nix` | ставит `usb-install`, добавляет PATH для офлайн-программ |
+| `modules/profiles/office.nix` | LibreOffice, OnlyOffice, шрифты и spellcheck |
+| `modules/profiles/winapps.nix` | WinApps: Windows-программы через libvirt + FreeRDP |
+| `modules/profiles/dev.nix` | среды разработки: Python, Rust, C/C++ |
+| `scripts/usb-install.sh` | офлайн-установка программ с флешки |
+| `scripts/pycharm-fetch.sh` | пингует зеркала и качает PyCharm с проверкой hash |
 | `theme-local.nix` | **не хранится в репозитории** — выбранная тема (пишется `theme <name>`) |
 | `starship-catppuccin-powerline.toml` | пресет Starship |
 | `scripts/install`-скрипты | `rebuild.sh` (пересборка), `nix-caches.sh` (выбор живого кеша), `adopt-git.sh` (перевести уже установленную систему на git), `cached-build.sh` |
@@ -172,12 +178,12 @@ Noctalia при старте сразу ставит дефолтные обои
      git commit -m "wallpapers" && rebuild
    ```
 
-2. **Локально, без git** — положи файлы в `/etc/nixos/wallpapers-local/`
+2. **Локально, без git** — положи файлы в `/etc/nixos/modules/home-manager/shared/wallpapers-local/`
    (папка в `.gitignore`, подхватывается при сборке):
 
    ```bash
-   mkdir -p /etc/nixos/wallpapers-local
-   cp ~/Downloads/*.jpg /etc/nixos/wallpapers-local/
+   mkdir -p /etc/nixos/modules/home-manager/shared/wallpapers-local
+   cp ~/Downloads/*.jpg /etc/nixos/modules/home-manager/shared/wallpapers-local/
    rebuild
    ```
 
@@ -257,15 +263,23 @@ sudo nixos-rebuild switch --flake 'path:/etc/nixos#nixos'
 - `https://cache.nixos.org`
 - `https://niri.cachix.org`
 - `https://noctalia.cachix.org`
+- `https://winapps.cachix.org`
 - `https://mirror.sjtu.edu.cn/nix-channels/store` (запасной)
 
-Nix сам переходит к следующему кешу, если предыдущий недоступен. Установщики дополнительно
-**проверяют доступность** и передают только живые кеши:
+Nix сам переходит к следующему кешу, если предыдущий недоступен. Установщики и
+`scripts/rebuild.sh` дополнительно **пингуют кеши, сортируют их по задержке** и
+передают Nix самый быстрый первым (с короткими таймаутами и fallback на следующий).
+Ключи для `trusted-public-keys` печатает `scripts/nix-caches.sh --keys`.
 
 ```bash
 ./scripts/nix-caches.sh          # список доступных сейчас
 ./scripts/nix-caches.sh --all    # полный список
 ```
+
+Это работает для **бинарных кешей** (substituters), откуда Nix берёт готовые пакеты.
+Произвольные `fetchurl`-зеркала внутри пакетов Nix по-прежнему перебирает в порядке,
+заданном пакетом: глобального пинга для них нет. Для таких source-only/unfree
+случаев есть `pycharm-fetch` или локальный файл.
 
 До первого `nixos-rebuild switch` (когда `/etc/nix/nix.conf` ещё не обновлён) можно собрать систему
 заранее:
@@ -309,6 +323,266 @@ Game of Life включается ASCII-дождь (`animation = "matrix"`), `no
 > в настройках noctalia).
 
 > Starship использует фиксированный пресет Catppuccin Powerline, он от темы не зависит.
+
+## Офисные пакеты
+
+`profiles.office.enable = true` ставит **LibreOffice** и **OnlyOffice**
+(`onlyoffice-desktopeditors`), русские/английские словари переносов и орфографии, а также
+шрифты Liberation/DejaVu/Noto и MS Core Fonts (Times New Roman, Arial,
+Courier New и т. д.). OnlyOffice запускается из меню приложений.
+
+## WinApps (Windows-приложения)
+
+WinApps запускает Windows-программы (Microsoft Office, Adobe и т. д.) через
+Windows VM в libvirt и FreeRDP — они открываются отдельными окнами Linux.
+
+`profiles.winapps.enable = true` (`modules/profiles/winapps.nix`) добавляет:
+
+- `winapps` и `winapps-launcher`;
+- `libvirt`, `virt-manager`, `freerdp3`, `iproute2`, `libnotify`, `dialog`,
+  `netcat-openbsd`;
+- пользователя в группы `libvirtd` и `kvm`;
+- кеш `winapps.cachix.org` в substituters.
+
+После `rebuild`:
+
+1. Создайте Windows VM в `virt-manager` (включите RDP; VM можно назвать `RDPWindows`).
+2. При первом `rebuild` файл `~/.config/winapps/winapps.conf` создаётся
+   автоматически из шаблона (если его ещё нет). Откройте и заполните
+   `RDP_USER`/`RDP_PASS` и параметры VM:
+
+   ```bash
+   chmod 600 ~/.config/winapps/winapps.conf
+   $EDITOR ~/.config/winapps/winapps.conf
+   ```
+
+   Если файла вдруг нет — скопируйте `~/.config/winapps/winapps.conf.example`.
+
+3. Запустите установщик WinApps:
+
+   ```bash
+   winapps-setup --user
+   # позже, после установки новых программ в Windows:
+   winapps-setup --user --add-apps
+   ```
+
+4. `winapps windows` — полный RDP-стол, `winapps manual <exe>` — произвольная программа.
+
+> WinApps требует Windows с включённым RDP (Pro/Enterprise; в Home — через
+> RDP Wrapper). Для libvirt оставьте `RDP_IP=""` — адрес VM определится сам.
+
+## Офлайн-программы с флешки (`usb-install`)
+
+Ставит программы из заранее подготовленной флешки **без интернета**.
+
+Подготовка (на машине с интернетом):
+
+```bash
+usb-install prepare /run/media/$USER/STICK nixpkgs#hello nixpkgs#htop nixpkgs#python3
+```
+
+Либо просто положите `*.AppImage`, `*.tar.gz`/`*.tar.xz`/`*.tar.zst` или обычный
+исполняемый файл в `<STICK>/office/apps/`.
+
+На офлайн-машине:
+
+```bash
+usb-install scan /run/media/$USER/STICK
+usb-install install /run/media/$USER/STICK
+```
+
+Что делает `install`:
+
+- импортирует замыкания из `<STICK>/office/cache` (`nix copy --from file://... --no-check-sigs`);
+- Nix-пакеты добавляет в **отдельный** профиль
+  `~/.local/state/nix/profiles/office` (`nix profile add --offline`), не трогая home-manager;
+- portable-приложения копирует в `~/.local/share/office/apps`, ссылки кладёт в
+  `~/.local/bin`, а `.desktop` — в `~/.local/share/applications`;
+- `home.sessionPath` уже добавляет `~/.local/bin` и `office/bin` в PATH после `rebuild`.
+
+Флешка должна быть смонтирована (например, через Thunar или `udisksctl mount`).
+
+> Кеш на флешке не подписан. Используйте только флешки, которые подготовили сами.
+
+## Среды разработки и Steam
+
+Профиль `profiles.dev.enable = true` (`modules/profiles/dev.nix`) ставит:
+
+- **Python**: `pip`, `virtualenv`, `ipython`, `pytest`, `uv`, `ruff`, `pyright`,
+  PyCharm (`pycharm-oss` по умолчанию, полный — через `pycharm-fetch`);
+- **Rust**: `rustc`, `cargo`, `clippy`, `rustfmt`, `rust-analyzer`, `cargo-watch`, `cargo-edit`;
+- **C/C++**: `gcc`, `clang`, `clang-tools`, `cmake`, `ninja`, `make`, `pkg-config`,
+  `gdb`, `valgrind`, `autoconf`, `automake`, `libtool`, `bear`, `ccache`.
+
+Steam включён в `configuration.nix`:
+
+```nix
+hardware.graphics = {
+  enable = true;
+  enable32Bit = true;
+};
+programs.steam.enable = true;
+```
+
+`enable32Bit` нужен для Steam/Proton; первый `rebuild` подтянет 32-битные библиотеки.
+Steam запускается через XWayland (в конфиге включён `xwayland-satellite`).
+
+### PyCharm и зеркала
+
+JetBrains отвечает **HTTP 451** на `download.jetbrains.com` из некоторых регионов
+(export control). Поэтому по умолчанию ставится свободная сборка `pycharm-oss`
+(`profiles.dev.pycharm = "oss"`), которой не нужен этот тарбол.
+
+> `pycharm-oss` помечен в nixpkgs как insecure, поэтому он разрешён через
+> `permittedInsecurePackages`. Если это неприемлемо — используйте `full` с
+> локальным тарболом или `profiles.dev.pycharm = "none"`.
+
+PyCharm ищет системный Python только в `/usr/bin` и `/usr/local/bin`, а не в
+профилях NixOS. Поэтому `profiles.dev` создаёт симлинки
+`/usr/local/bin/python{,3,3.13}` на `${pkgs.python3}`. После `rebuild`
+перезапустите PyCharm — он увидит системный интерпретатор
+`/usr/local/bin/python3` и не будет пытаться скачивать свой (ошибка
+`Collection is empty`).
+
+Если PyCharm уже успел сохранить сломанное состояние первого запуска:
+
+```bash
+rm -rf ~/.config/JetBrains/PyCharmCE2025.3 ~/.cache/JetBrains/PyCharmCE2025.3
+```
+
+(каталог может называться иначе для полного PyCharm).
+
+Для полного PyCharm есть `pycharm-fetch`: он пингует зеркала, выбирает самый
+быстрый ответ, качает и сверяет SHA-256 с хешем из nixpkgs.
+
+```bash
+pycharm-fetch
+# или через прокси/VPN:
+HTTPS_PROXY=http://127.0.0.1:8080 pycharm-fetch
+# или свой тарбол, скачанный вручную:
+pycharm-fetch --local ~/Downloads/pycharm-2026.2.4.tar.gz
+```
+
+Дополнительные зеркала:
+```bash
+PYCHARM_MIRRORS="https://my.mirror/pycharm-2026.2.4.tar.gz" pycharm-fetch
+pycharm-fetch --url https://another.mirror/pycharm-2026.2.4.tar.gz
+```
+
+После успешной проверки включите полный PyCharm:
+```nix
+profiles.dev.pycharm = "full";
+profiles.dev.pycharmSrc = /etc/nixos/pycharm-src.tar.gz;
+```
+
+и выполните `rebuild`. Файл `pycharm-src.tar.gz` добавлен в `.gitignore`.
+
+## Установка программ вручную
+
+Есть три способа.
+
+**1. Запустить без установки** (быстро проверить):
+
+```bash
+nix run nixpkgs#qFlipper
+nix shell nixpkgs#qFlipper      # временный shell с программой
+```
+
+**2. Императивно в свой профиль** (сразу, но не декларативно):
+
+```bash
+nix profile install nixpkgs#qFlipper
+nix profile list
+nix profile upgrade qFlipper     # обновить
+nix profile remove qFlipper      # удалить
+```
+
+После этого бинарник обычно в `~/.nix-profile/bin`, `.desktop` — в
+`~/.nix-profile/share/applications`. При следующем `rebuild` home-manager может
+пересобрать профиль, поэтому для постоянной установки лучше способ 3.
+
+**3. Декларативно** (рекомендуется):
+
+```nix
+# configuration.nix — для всех пользователей
+environment.systemPackages = with pkgs; [
+  qFlipper
+];
+
+# или home.nix — только для себя
+home.packages = with pkgs; [
+  qFlipper
+];
+```
+
+Затем `rebuild`. Программа появится в `/run/current-system/sw/bin` и в меню.
+Удаление — убрать строку и снова `rebuild`.
+
+Поиск пакета:
+
+```bash
+nix search nixpkgs qflipper
+nix search nixpkgs "flipper"
+```
+
+Если пакет несвободный, нужен `nixpkgs.config.allowUnfree = true` (в этом
+конфиге уже включён). Офлайн-установка с флешки — `usb-install` (см. выше).
+Python-пакеты ставьте в venv (`python3 -m venv .venv`), Rust — через `cargo`,
+C/C++ — через системные пакеты/`nix shell`.
+
+## Flipper Zero: прошивка, приложения, базы
+
+Версия прошивки определяется автоматически из лога qFlipper
+(`~/.local/share/qFlipper/*.txt`) или через `flipper-info` (USB-порт должен
+быть свободен, qFlipper лучше закрыть). Приложения `.fap` ставятся **только**
+из релиза, совпадающего с прошивкой, иначе будет несовместимый API.
+
+```bash
+flipper-info                 # XFW-0053, mntm-012, unlshd-095, ...
+flipper-setup --detect       # только показать тег
+flipper-setup --sd /run/media/$USER/FLIPPER_SD
+```
+
+`flipper-setup`:
+
+- берёт `apps/`, `asset_packs/`, `dolphin/`, `apps_data/` из релиза, точно
+  соответствующего прошивке;
+- добавляет полную базу IR (`Lucaslhm/Flipper-IRDB`, ~9k файлов);
+- добавляет Sub-GHz базу (`Full_Flipper_Database`, ~13k `.sub`);
+- складывает ESP32-прошивку AIO-платы в `aio/`;
+- без `--sd` собирает всё в `~/flipper-pack/<тег>`, откуда можно скопировать
+  на SD вручную (или через файловый менеджер qFlipper).
+
+Если карта не подключена к ПК, вставьте SD Flipper в картридер, смонтируйте
+и повторите с `--sd`. Не путайте с другими SD-картами: скрипт проверяет
+наличие `apps/` (или используйте `--force` для чистой карты).
+
+Для поиска жучков/камер в наборе XFW-0053 есть:
+
+- `apps/WiFi/esp32_wifi_marauder.fap` — WiFi/BLE Marauder через AIO ESP32;
+- `apps/GPIO/camera_suite.fap`, `mayhem_camera.fap` — камеры/датчики;
+- `apps/GPIO/nrf24scan.fap`, `nrf24sniff.fap`, `nrf24channelscanner.fap` —
+  2.4 ГГц (NRF24);
+- `apps/Sub-GHz/spectrum_analyzer.fap`, `subghz_bruteforcer.fap` — Sub-GHz;
+- `apps/Infrared/ir_scope.fap`, `ir_remote.fap` — ИК.
+
+### AIO Board V1.4
+
+Плата 3-в-1: ESP32-S2 (WiFi), NRF24 (2.4 ГГц), CC1101 (Sub-GHz).
+Прошивка платы ставится отдельно от Flipper:
+
+1. Переключатель платы — в среднее положение.
+2. Зажать `BT/BOOT`, подключить USB-C платы к ПК (зелёный LED).
+3. `flipper-aio-flash --yes` (или `--list`, чтобы увидеть порт).
+4. После прошивки: красный режим — NRF24, зелёный — WiFi/Marauder,
+   синий — CC1101.
+
+Прошивка платы — Marauder 0.13.8 (ESP32-S2), файлы уже лежат в
+`~/flipper-pack/<тег>/aio`. Flipper-приложение Marauder — из того же
+релиза прошивки, поэтому версии согласованы.
+
+> Используйте только для своих устройств и в рамках закона о радиочастотах.
+> Не включайте джаммеры и не перехватывайте чужие сигналы.
 
 ## Если при входе в niri просит пароль
 
