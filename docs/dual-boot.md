@@ -119,7 +119,7 @@ boot.loader.efi.canTouchEfiVariables = true;
 
 - GRUB ставится в `EFI/nixos/`, запись `EFI/Microsoft/Boot/bootmgfw.efi` не трогается;
 - `os-prober` запускается при каждой пересборке (`nixos-rebuild`, `update`);
-- при LUKS пароль спрашивается в initrd до меню/после выбора NixOS.
+- при LUKS пароль спрашивается в initrd уже после выбора NixOS в меню GRUB.
 
 ---
 
