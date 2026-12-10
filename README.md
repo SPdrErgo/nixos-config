@@ -148,6 +148,24 @@ sudo nix --extra-experimental-features 'nix-command flakes' \
 Без аргумента установщик покажет `lsblk` и спросит цель. Тип цели определяется сам:
 блочное устройство целиком (`TYPE=disk`) или раздел (`TYPE=part`).
 
+Проверить план, ничего не меняя:
+
+```bash
+sudo DRY_RUN=1 nix --extra-experimental-features 'nix-command flakes' \
+  run github:SPdrErgo/nixos-config#install-iso -- /dev/nvme0n1p5
+```
+
+В режиме раздела выполняются только:
+
+```
+wipefs -a /dev/nvme0n1p5          # сигнатуры на выбранном разделе
+mkfs.btrfs -f -L nixos /dev/nvme0n1p5
+mount /dev/nvme0n1p5 /mnt          # + subvolumes @, @home, @nix
+mount /dev/nvme0n1p1 /mnt/boot     # существующий ESP, без форматирования
+```
+
+`parted` и `mkfs.fat` в этом режиме **не вызываются вообще** — таблица разделов не меняется.
+
 Скрипт спрашивает:
 
 1. `Type YES to continue` — подтверждение (в режиме раздела показывается текущая разметка диска);

@@ -82,7 +82,27 @@ sudo nix --extra-experimental-features 'nix-command flakes' \
 - ESP существует и имеет тип `vfat`;
 - ESP ≠ корневой раздел;
 - целевой раздел и диск не смонтированы (защита от затирания live-флешки);
-- предупреждение, если ESP меньше 300 MiB.
+- предупреждение, если ESP меньше 300 MiB;
+- тип цели должен быть строго `disk` или `part`, иначе установка отказывается работать.
+
+### Что именно выполняется
+
+| Режим диска | Режим раздела |
+|---|---|
+| `wipefs -a /dev/nvme0n1` | `wipefs -a /dev/nvme0n1p5` |
+| `parted ... mklabel gpt` | — (`parted` не запускается) |
+| `parted ... mkpart ESP` | — |
+| `parted ... mkpart root` | — |
+| `mkfs.fat -F 32 <esp>` | — (ESP не форматируется) |
+| `mkfs.btrfs -f <root>` | `mkfs.btrfs -f /dev/nvme0n1p5` |
+| `mount <esp> /mnt/boot` | `mount <esp> /mnt/boot` (как есть) |
+
+Предпросмотр без изменений:
+
+```bash
+sudo DRY_RUN=1 nix --extra-experimental-features 'nix-command flakes' \
+  run github:SPdrErgo/nixos-config#install-iso -- /dev/nvme0n1p5
+```
 
 ---
 

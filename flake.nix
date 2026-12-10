@@ -300,51 +300,60 @@
           exit 1
         fi
 
-        MODE=disk
+        MODE=""
         DISK="$TARGET"
         ESP_DEV=""
         ROOT_SRC=""
 
-        if [ "$(lsblk -dno TYPE "$TARGET")" = part ]; then
-          MODE=partition
-          ROOT_SRC="$TARGET"
-          PKNAME=$(lsblk -no PKNAME "$TARGET" | head -n 1)
-          if [ -n "$PKNAME" ]; then
-            DISK="/dev/$PKNAME"
-          fi
+        TARGET_TYPE=$(lsblk -dno TYPE "$TARGET" 2>/dev/null || true)
+        case "$TARGET_TYPE" in
+          part)
+            MODE=partition
+            ROOT_SRC="$TARGET"
+            PKNAME=$(lsblk -no PKNAME "$TARGET" | head -n 1)
+            if [ -n "$PKNAME" ]; then
+              DISK="/dev/$PKNAME"
+            fi
 
-          # Reuse an existing FAT32 EFI partition on the same disk.
-          ESP_HINT=$(lsblk -rno NAME,FSTYPE "$DISK" | awk '$2 == "vfat" { print "/dev/" $1; exit }')
-          if [ -n "$ESP_HINT" ]; then
-            read -r -p "EFI system partition (NOT formatted) [$ESP_HINT]: " ans
-            ESP_DEV=${ans:-$ESP_HINT}
-          else
-            read -r -p "EFI system partition (FAT32, NOT formatted): " ESP_DEV
-          fi
+            # Reuse an existing FAT32 EFI partition on the same disk.
+            ESP_HINT=$(lsblk -rno NAME,FSTYPE "$DISK" | awk '$2 == "vfat" { print "/dev/" $1; exit }')
+            if [ -n "$ESP_HINT" ]; then
+              read -r -p "EFI system partition (NOT formatted) [$ESP_HINT]: " ans
+              ESP_DEV=${ans:-$ESP_HINT}
+            else
+              read -r -p "EFI system partition (FAT32, NOT formatted): " ESP_DEV
+            fi
 
-          if [ ! -b "$ESP_DEV" ]; then
-            echo "Not a block device: $ESP_DEV" >&2
+            if [ ! -b "$ESP_DEV" ]; then
+              echo "Not a block device: $ESP_DEV" >&2
+              exit 1
+            fi
+            if [ "$ESP_DEV" = "$ROOT_SRC" ]; then
+              echo "ESP and root partition must be different devices." >&2
+              exit 1
+            fi
+            ESP_TYPE=$(blkid -s TYPE -o value "$ESP_DEV" 2>/dev/null || true)
+            if [ "$ESP_TYPE" != vfat ]; then
+              echo "$ESP_DEV is not FAT32 (detected: ${ESP_TYPE:-unknown})." >&2
+              exit 1
+            fi
+            ESP_SIZE_MB=$(( $(lsblk -bno SIZE "$ESP_DEV") / 1024 / 1024 ))
+            if [ "$ESP_SIZE_MB" -lt 300 ]; then
+              echo "Warning: $ESP_DEV is only ${ESP_SIZE_MB} MiB; kernels may not fit." >&2
+            fi
+            ;;
+          disk)
+            MODE=disk
+            case "$DISK" in
+              *[0-9]) ESP_DEV="$DISK"p1; ROOT_SRC="$DISK"p2 ;;
+              *) ESP_DEV="$DISK"1; ROOT_SRC="$DISK"2 ;;
+            esac
+            ;;
+          *)
+            echo "Refusing: cannot classify $TARGET as a disk or a partition (type: '${TARGET_TYPE:-unknown}')." >&2
             exit 1
-          fi
-          if [ "$ESP_DEV" = "$ROOT_SRC" ]; then
-            echo "ESP and root partition must be different devices." >&2
-            exit 1
-          fi
-          ESP_TYPE=$(blkid -s TYPE -o value "$ESP_DEV" 2>/dev/null || true)
-          if [ "$ESP_TYPE" != vfat ]; then
-            echo "$ESP_DEV is not FAT32 (detected: ${ESP_TYPE:-unknown})." >&2
-            exit 1
-          fi
-          ESP_SIZE_MB=$(( $(lsblk -bno SIZE "$ESP_DEV") / 1024 / 1024 ))
-          if [ "$ESP_SIZE_MB" -lt 300 ]; then
-            echo "Warning: $ESP_DEV is only ${ESP_SIZE_MB} MiB; kernels may not fit." >&2
-          fi
-        else
-          case "$DISK" in
-            *[0-9]) ESP_DEV="$DISK"p1; ROOT_SRC="$DISK"p2 ;;
-            *) ESP_DEV="$DISK"1; ROOT_SRC="$DISK"2 ;;
-          esac
-        fi
+            ;;
+        esac
 
         if lsblk -no MOUNTPOINTS "$DISK" 2>/dev/null | grep -q '[^[:space:]]'; then
           echo "Refusing: something from $DISK is mounted (live medium?)." >&2
@@ -370,6 +379,28 @@
         if [ "$ans" != YES ]; then
           echo "aborted"
           exit 1
+        fi
+
+        # Preview without touching anything:  sudo DRY_RUN=1 nix run ...#install-iso -- /dev/sdX
+        if [ "${DRY_RUN:-0}" = 1 ]; then
+          echo
+          echo "DRY RUN — nothing will be changed. Planned actions:"
+          if [ "$MODE" = disk ]; then
+            echo "  wipefs -a $DISK"
+            echo "  parted -s $DISK mklabel gpt"
+            echo "  parted -s $DISK mkpart ESP fat32 1MiB 513MiB"
+            echo "  parted -s $DISK set 1 esp on"
+            echo "  parted -s $DISK mkpart root btrfs 513MiB 100%"
+            echo "  mkfs.fat -F 32 -n NIXBOOT $ESP_DEV"
+            echo "  mkfs.btrfs -f -L nixos $ROOT_SRC"
+          else
+            echo "  wipefs -a $ROOT_SRC            # only this partition"
+            echo "  mkfs.btrfs -f -L nixos $ROOT_SRC"
+            echo "  mount $ESP_DEV /mnt/boot       # ESP reused, not formatted"
+            echo "  parted is NOT used, partition table untouched"
+          fi
+          echo "  nixos-generate-config + nixos-install + chpasswd"
+          exit 0
         fi
 
         read -r -p "Encrypt the root partition with LUKS? [y/N]: " ans
