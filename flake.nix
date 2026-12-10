@@ -423,6 +423,12 @@
         USER_PASS=$(read_password "Password for $USER_NAME")
 
         if [ "$MODE" = disk ]; then
+          # Defense in depth: never run parted on a partition node, even if
+          # the target somehow got misclassified above.
+          if [ -e "/sys/class/block/$(basename "$DISK")/partition" ]; then
+            echo "Refusing: $DISK is a partition, not a whole disk." >&2
+            exit 1
+          fi
           wipefs -a "$DISK" >/dev/null
           parted -s "$DISK" mklabel gpt
           parted -s "$DISK" mkpart ESP fat32 1MiB 513MiB
