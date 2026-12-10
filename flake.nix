@@ -240,9 +240,13 @@
         echo "Done. /etc/nixos is a git checkout; update it with 'git -C /etc/nixos pull'."
       '';
 
-      # Full install from the minimal ISO. Wipes the target disk:
+      # Full install from the minimal ISO.
       #   sudo nix --extra-experimental-features 'nix-command flakes' \
       #     run github:SPdrErgo/nixos-config#install-iso -- /dev/vda
+      # or, to keep the rest of the disk (dual boot):
+      #     ... #install-iso -- /dev/nvme0n1p5
+      # In partition mode the existing ESP is reused and only the chosen
+      # partition is wiped.
       isoInstaller = pkgs.writeShellScriptBin "nixos-install-iso" ''
         export PATH="${
           pkgs.lib.makeBinPath [
@@ -270,39 +274,98 @@
           exit 1
         fi
 
-        # configuration.nix uses systemd-boot, which only works when the ISO
-        # was booted in UEFI mode. Fail before the disk is wiped.
+        # configuration.nix installs GRUB in UEFI mode; it also needs UEFI.
+        # Fail before the disk is wiped.
         if [ ! -d /sys/firmware/efi ]; then
-          echo "Refusing: this ISO was booted in legacy BIOS mode, but the config uses systemd-boot (UEFI)." >&2
+          echo "Refusing: this ISO was booted in legacy BIOS mode, but the config installs GRUB for UEFI." >&2
           exit 1
         fi
-
-        DISK=""
-        if [ "$#" -ge 1 ]; then
-          DISK="$1"
-        fi
-        if [ -z "$DISK" ]; then
-          echo "Usage: ... -- /dev/vda   (whole disk, will be erased)" >&2
-          exit 1
-        fi
-        if [ ! -b "$DISK" ]; then
-          echo "Not a block device: $DISK" >&2
-          exit 1
-        fi
-
-        case "$DISK" in
-          *[0-9]) P1="$DISK"p1; P2="$DISK"p2 ;;
-          *) P1="$DISK"1; P2="$DISK"2 ;;
-        esac
 
         umount -R /mnt 2>/dev/null || true
+
+        TARGET=""
+        if [ "$#" -ge 1 ]; then
+          TARGET="$1"
+        fi
+        if [ -z "$TARGET" ]; then
+          echo "Block devices:" >&2
+          lsblk -pno NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS >&2
+          echo >&2
+          echo "Usage: ... -- /dev/vda     (whole disk, will be erased)" >&2
+          echo "       ... -- /dev/vda5    (one partition + existing ESP, rest untouched)" >&2
+          read -r -p "Target disk or partition: " TARGET
+        fi
+        if [ ! -b "$TARGET" ]; then
+          echo "Not a block device: $TARGET" >&2
+          exit 1
+        fi
+
+        MODE=disk
+        DISK="$TARGET"
+        ESP_DEV=""
+        ROOT_SRC=""
+
+        if [ "$(lsblk -dno TYPE "$TARGET")" = part ]; then
+          MODE=partition
+          ROOT_SRC="$TARGET"
+          PKNAME=$(lsblk -no PKNAME "$TARGET" | head -n 1)
+          if [ -n "$PKNAME" ]; then
+            DISK="/dev/$PKNAME"
+          fi
+
+          # Reuse an existing FAT32 EFI partition on the same disk.
+          ESP_HINT=$(lsblk -rno NAME,FSTYPE "$DISK" | awk '$2 == "vfat" { print "/dev/" $1; exit }')
+          if [ -n "$ESP_HINT" ]; then
+            read -r -p "EFI system partition (NOT formatted) [$ESP_HINT]: " ans
+            ESP_DEV=${ans:-$ESP_HINT}
+          else
+            read -r -p "EFI system partition (FAT32, NOT formatted): " ESP_DEV
+          fi
+
+          if [ ! -b "$ESP_DEV" ]; then
+            echo "Not a block device: $ESP_DEV" >&2
+            exit 1
+          fi
+          if [ "$ESP_DEV" = "$ROOT_SRC" ]; then
+            echo "ESP and root partition must be different devices." >&2
+            exit 1
+          fi
+          ESP_TYPE=$(blkid -s TYPE -o value "$ESP_DEV" 2>/dev/null || true)
+          if [ "$ESP_TYPE" != vfat ]; then
+            echo "$ESP_DEV is not FAT32 (detected: ${ESP_TYPE:-unknown})." >&2
+            exit 1
+          fi
+          ESP_SIZE_MB=$(( $(lsblk -bno SIZE "$ESP_DEV") / 1024 / 1024 ))
+          if [ "$ESP_SIZE_MB" -lt 300 ]; then
+            echo "Warning: $ESP_DEV is only ${ESP_SIZE_MB} MiB; kernels may not fit." >&2
+          fi
+        else
+          case "$DISK" in
+            *[0-9]) ESP_DEV="$DISK"p1; ROOT_SRC="$DISK"p2 ;;
+            *) ESP_DEV="$DISK"1; ROOT_SRC="$DISK"2 ;;
+          esac
+        fi
 
         if lsblk -no MOUNTPOINTS "$DISK" 2>/dev/null | grep -q '[^[:space:]]'; then
           echo "Refusing: something from $DISK is mounted (live medium?)." >&2
           exit 1
         fi
+        if [ "$MODE" = partition ] && lsblk -no MOUNTPOINTS "$ROOT_SRC" 2>/dev/null | grep -q '[^[:space:]]'; then
+          echo "Refusing: $ROOT_SRC is mounted." >&2
+          exit 1
+        fi
 
-        echo "This will ERASE $DISK ($P1 + $P2) and install NixOS."
+        if [ "$MODE" = disk ]; then
+          echo "This will ERASE $DISK and install NixOS (new ESP + btrfs root)."
+        else
+          echo "Current layout of $DISK:"
+          lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS "$DISK"
+          echo
+          echo "This will ERASE only $ROOT_SRC:"
+          lsblk -no NAME,SIZE,FSTYPE,LABEL "$ROOT_SRC"
+          echo "EFI partition $ESP_DEV will be reused as-is (Windows/other bootloaders kept):"
+          lsblk -no NAME,SIZE,FSTYPE,LABEL "$ESP_DEV"
+        fi
         read -r -p "Type YES to continue: " ans
         if [ "$ans" != YES ]; then
           echo "aborted"
@@ -328,16 +391,20 @@
         ROOT_PASS=$(read_password "Root password")
         USER_PASS=$(read_password "Password for $USER_NAME")
 
-        wipefs -a "$DISK" >/dev/null
-        parted -s "$DISK" mklabel gpt
-        parted -s "$DISK" mkpart ESP fat32 1MiB 513MiB
-        parted -s "$DISK" set 1 esp on
-        parted -s "$DISK" mkpart root btrfs 513MiB 100%
-        udevadm settle
+        if [ "$MODE" = disk ]; then
+          wipefs -a "$DISK" >/dev/null
+          parted -s "$DISK" mklabel gpt
+          parted -s "$DISK" mkpart ESP fat32 1MiB 513MiB
+          parted -s "$DISK" set 1 esp on
+          parted -s "$DISK" mkpart root btrfs 513MiB 100%
+          udevadm settle
+          mkfs.fat -F 32 -n NIXBOOT "$ESP_DEV"
+        else
+          echo "Wiping $ROOT_SRC ..."
+          wipefs -a "$ROOT_SRC" >/dev/null
+        fi
 
-        mkfs.fat -F 32 -n NIXBOOT "$P1"
-
-        ROOT_PART="$P2"
+        ROOT_DEV="$ROOT_SRC"
         LUKS_NAME=""
         if [ "$ENCRYPT" = yes ]; then
           while :; do
@@ -354,29 +421,29 @@
             fi
             echo "Passphrases do not match." >&2
           done
-          LUKS_NAME="luks-$(blkid -s UUID -o value "$P2")"
-          printf '%s' "$luks1" | cryptsetup luksFormat --type luks2 --batch-mode --label cryptroot --key-file - "$P2"
-          printf '%s' "$luks1" | cryptsetup open --type luks2 --key-file - "$P2" "$LUKS_NAME"
+          LUKS_NAME="luks-$(blkid -s UUID -o value "$ROOT_SRC")"
+          printf '%s' "$luks1" | cryptsetup luksFormat --type luks2 --batch-mode --label cryptroot --key-file - "$ROOT_SRC"
+          printf '%s' "$luks1" | cryptsetup open --type luks2 --key-file - "$ROOT_SRC" "$LUKS_NAME"
           unset luks1 luks2
-          ROOT_PART="/dev/mapper/$LUKS_NAME"
+          ROOT_DEV="/dev/mapper/$LUKS_NAME"
           udevadm settle
-          echo "LUKS enabled: $ROOT_PART"
+          echo "LUKS enabled: $ROOT_DEV"
         fi
 
-        mkfs.btrfs -f -L nixos "$ROOT_PART"
+        mkfs.btrfs -f -L nixos "$ROOT_DEV"
 
-        mount "$ROOT_PART" /mnt
+        mount "$ROOT_DEV" /mnt
         btrfs subvolume create /mnt/@
         btrfs subvolume create /mnt/@home
         btrfs subvolume create /mnt/@nix
         umount /mnt
 
         opts="compress=zstd,noatime"
-        mount -o "$opts,subvol=@" "$ROOT_PART" /mnt
+        mount -o "$opts,subvol=@" "$ROOT_DEV" /mnt
         mkdir -p /mnt/home /mnt/nix /mnt/boot
-        mount -o "$opts,subvol=@home" "$ROOT_PART" /mnt/home
-        mount -o "$opts,subvol=@nix" "$ROOT_PART" /mnt/nix
-        mount "$P1" /mnt/boot
+        mount -o "$opts,subvol=@home" "$ROOT_DEV" /mnt/home
+        mount -o "$opts,subvol=@nix" "$ROOT_DEV" /mnt/nix
+        mount "$ESP_DEV" /mnt/boot
 
         /run/current-system/sw/bin/nixos-generate-config --root /mnt
         HW=$(mktemp)

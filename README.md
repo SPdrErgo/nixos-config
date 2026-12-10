@@ -127,38 +127,87 @@ sudo nix --extra-experimental-features 'nix-command flakes' \
 
 ## Minimal ISO: установка одной командой
 
-С флешки **NixOS minimal ISO 26.05**, загруженной **в UEFI** (конфиг использует `systemd-boot`);
+С флешки **NixOS minimal ISO 26.05**, загруженной **в UEFI** (ставится GRUB для UEFI);
 поднимите сеть (обычно DHCP сам; иначе `nmtui`).
 
+Два режима:
+
 ```bash
+# 1) весь диск (всё сотрётся: GPT, ESP 512 MiB + btrfs)
 sudo nix --extra-experimental-features 'nix-command flakes' \
   run github:SPdrErgo/nixos-config#install-iso -- /dev/vda
+
+# 2) только один раздел (dual boot: Windows и остальные разделы не трогаются)
+sudo nix --extra-experimental-features 'nix-command flakes' \
+  run github:SPdrErgo/nixos-config#install-iso -- /dev/nvme0n1p5
 ```
+
+Без аргумента установщик покажет `lsblk` и спросит цель. Тип цели определяется сам:
+блочное устройство целиком (`TYPE=disk`) или раздел (`TYPE=part`).
 
 Скрипт спрашивает:
 
-1. `Type YES to continue` — подтверждение, что диск будет стёрт;
-2. `Encrypt the root partition with LUKS? [y/N]` — шифрование корня (btrfs лежит внутри LUKS2,
-   пароль спрашивается дважды);
-3. `Username` — имя пользователя;
-4. `Root password` — пароль root (дважды);
-5. `Password for <user>` — пароль пользователя (дважды).
+1. `Type YES to continue` — подтверждение (в режиме раздела показывается текущая разметка диска);
+2. в режиме раздела — EFI-раздел (FAT32), который **не форматируется**; по умолчанию
+   предлагается первый `vfat` на том же диске;
+3. `Encrypt the root partition with LUKS? [y/N]` — шифрование корня (btrfs внутри LUKS2);
+4. `Username` — имя пользователя;
+5. `Root password` — пароль root (дважды);
+6. `Password for <user>` — пароль пользователя (дважды).
 
 Оба пароля применяются в конце установки через `chpasswd` (а не через интерактивный `passwd`
 в chroot), поэтому они гарантированно попадают в `/etc/shadow` целевой системы.
 
 Что делает:
 
-- проверяет, что ISO загружен в UEFI, и что с диска ничего не смонтировано (защита от затирания
-  live-флешки);
-- GPT: ESP 512 MiB + btrfs с subvolumes `@`, `@home`, `@nix` (опционально — внутри LUKS2);
+- проверяет UEFI и что целевой диск/раздел не смонтирован (защита от затирания live-флешки);
+- **режим диска:** новый GPT, ESP 512 MiB, btrfs с subvolumes `@`, `@home`, `@nix`;
+- **режим раздела:** `wipefs` только на выбранном разделе, btrfs с теми же subvolumes,
+  существующий ESP монтируется в `/boot` как есть (Windows/другие загрузчики остаются);
 - `nixos-generate-config` + `nixos-install` с вашим flake;
 - перед сборкой проверяет, какие бинарные кеши реально отвечают, и передаёт только их;
 - после установки задаёт пароли root и пользователя и делает `/etc/nixos` git-чекаутом.
 
 После установки: `reboot`, вынуть флешку. Требуется публичный репозиторий.
 
-> Диск будет полностью стёрт. При LUKS пароль спрашивается при каждой загрузке (initrd).
+> В режиме диска он будет полностью стёрт. При LUKS пароль спрашивается при каждой загрузке (initrd).
+
+## Dual boot с Windows (GRUB)
+
+В `configuration.nix` включён **GRUB (UEFI)** с `useOSProber = true`, поэтому Windows
+попадает в меню загрузки автоматически.
+
+Подготовка:
+
+1. В Windows выключить **Fast Startup**, а если включён **BitLocker** — приостановить его
+   (или сохранить recovery key: смена загрузчика может его потребовать).
+2. «Управление дисками» → сжать раздел Windows, оставив неразмеченное место.
+3. Загрузиться с ISO **в UEFI** и создать там раздел (например `cfdisk`), либо указать
+   существующий пустой раздел.
+
+Установка в раздел:
+
+```bash
+sudo nix --extra-experimental-features 'nix-command flakes' \
+  run github:SPdrErgo/nixos-config#install-iso -- /dev/nvme0n1p5
+```
+
+- ESP — обычно `/dev/nvme0n1p1` (Windows ESP); он **не форматируется**;
+- если ESP меньше 300 MiB — будет предупреждение, а число поколений в меню ограничено
+  (`boot.loader.grub.configurationLimit = 5`), чтобы не забить маленький ESP;
+- после установки GRUB показывает и NixOS, и Windows.
+
+Если Windows не появился в меню:
+
+```bash
+sudo os-prober
+sudo nixos-rebuild switch --flake 'path:/etc/nixos#nixos'
+```
+
+Если обновление Windows вернуло свою загрузку первой — переставь NixOS первым в UEFI
+(BIOS) или через `efibootmgr`.
+
+> Изменение загрузчика может потребовать BitLocker recovery key. Сохрани его заранее.
 
 ## Установка с нуля (вручную, с ISO)
 
@@ -187,7 +236,7 @@ sudo nix --extra-experimental-features 'nix-command flakes' \
 5. Установить:
 
    ```bash
-   nixos-install --flake /mnt/etc/nixos#nixos
+   nixos-install --flake 'path:/mnt/etc/nixos#nixos'
    ```
 
 6. Задать пароль пользователю (имя — из `/mnt/etc/nixos/user-local.nix`, по умолчанию `nixos`):

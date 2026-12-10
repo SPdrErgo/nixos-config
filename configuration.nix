@@ -38,7 +38,15 @@
   };
 
   # --- Boot ---------------------------------------------------------------
-  boot.loader.systemd-boot.enable = true;
+  # GRUB (UEFI) + os-prober: the boot menu also lists Windows in dual-boot.
+  boot.loader.grub = {
+    enable = true;
+    device = "nodev";
+    efiSupport = true;
+    useOSProber = true;
+    # Shared ESP with Windows: keep only a few generations so it does not fill.
+    configurationLimit = 5;
+  };
   boot.loader.efi.canTouchEfiVariables = true;
   boot.kernelPackages = pkgs.linuxPackages_latest;
 
