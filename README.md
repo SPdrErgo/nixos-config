@@ -14,6 +14,7 @@ Catppuccin/starship, yazi/Thunar, udiskie. Десктопных окружени
 - [Скрипты](#скрипты)
 - [Установка одной командой (NixOS уже установлена)](#установка-одной-командой-nixos-уже-установлена)
 - [Minimal ISO: установка одной командой](#minimal-iso-установка-одной-командой)
+- [Dual boot с Windows (GRUB)](#dual-boot-с-windows-grub)
 - [Установка с нуля (вручную, с ISO)](#установка-с-нуля-вручную-с-iso)
 - [SSH](#ssh)
 - [Горячие клавиши (niri)](#горячие-клавиши-niri)
@@ -53,6 +54,8 @@ Catppuccin/starship, yazi/Thunar, udiskie. Десктопных окружени
 │   └── nix-security-box/           # generic, windows, ldap
 ├── pkgs/                           # happ, zapret-gui
 ├── scripts/                        # rebuild, theme, caches, install, flipper…
+├── docs/
+│   └── dual-boot.md                # NixOS + Windows: разделы, ESP, GRUB, проблемы
 └── README.md
 ```
 
@@ -208,6 +211,9 @@ sudo nixos-rebuild switch --flake 'path:/etc/nixos#nixos'
 (BIOS) или через `efibootmgr`.
 
 > Изменение загрузчика может потребовать BitLocker recovery key. Сохрани его заранее.
+
+Подробная пошаговая инструкция (подготовка Windows, создание раздела, ESP, проблемы,
+удаление NixOS, ручная установка): [`docs/dual-boot.md`](docs/dual-boot.md).
 
 ## Установка с нуля (вручную, с ISO)
 
