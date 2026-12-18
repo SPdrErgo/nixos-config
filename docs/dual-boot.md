@@ -97,7 +97,8 @@ sudo nix --extra-experimental-features 'nix-command flakes' \
 | `mkfs.btrfs -f <root>` | `mkfs.btrfs -f /dev/nvme0n1p5` |
 | `mount <esp> /mnt/boot` | `mount <esp> /mnt/boot` (как есть) |
 
-Предпросмотр без изменений:
+Предпросмотр без изменений (read-only: ничего не монтирует, не размонтирует
+`/mnt` и не спрашивает пароли):
 
 ```bash
 sudo DRY_RUN=1 nix --extra-experimental-features 'nix-command flakes' \

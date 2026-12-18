@@ -148,7 +148,7 @@ sudo nix --extra-experimental-features 'nix-command flakes' \
 Без аргумента установщик покажет `lsblk` и спросит цель. Тип цели определяется сам:
 блочное устройство целиком (`TYPE=disk`) или раздел (`TYPE=part`).
 
-Проверить план, ничего не меняя:
+Проверить план, ничего не меняя (ничего не монтирует/размонтирует, не спрашивает подтверждение):
 
 ```bash
 sudo DRY_RUN=1 nix --extra-experimental-features 'nix-command flakes' \

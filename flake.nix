@@ -1,4 +1,4 @@
-{
+﻿{
   description = "NixOS 26.05 reference config (niri + home-manager)";
 
   inputs = {
@@ -62,6 +62,9 @@
 
       repoUrl = "https://github.com/SPdrErgo/nixos-config";
 
+      # Commit this flake was fetched at (empty for local path / dirty trees).
+      srcRev = self.rev or "";
+
       # cache.nixos.org has to stay in this list: `--option trusted-public-keys`
       # replaces the defaults, it does not extend them.
       cacheKeys = "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= niri.cachix.org-1:Wv0OmO7PsuocRKzfDoJ3mulSl7Z6oezYhGhR+3W2964= noctalia.cachix.org-1:pCOR47nnMEo5thcxNDtzWpOxNFQsBRglJzxWPp3dkU4= winapps.cachix.org-1:HI82jWrXZsQRar/PChgIx1unmuEsiQMQq+zt05CD36g=";
@@ -86,7 +89,15 @@
           git -C "$dest" remote add origin "${repoUrl}"
           git -C "$dest" config pull.rebase true
           if timeout 120 git -C "$dest" fetch -q origin main; then
-            git -C "$dest" reset --hard -q FETCH_HEAD
+            # Install exactly the revision this installer came from
+            # (self.rev), not whatever main happens to point at now.
+            # `update` can fast-forward to origin/main later.
+            if [ -n "${srcRev}" ] && git -C "$dest" cat-file -e "${srcRev}^{commit}" 2>/dev/null; then
+              git -C "$dest" reset --hard -q "${srcRev}"
+              echo "installed pinned revision ${srcRev} (run 'update' to move to origin/main)"
+            else
+              git -C "$dest" reset --hard -q origin/main
+            fi
             git -C "$dest" branch -q --set-upstream-to=origin/main main
           else
             echo "warning: could not reach ${repoUrl}" >&2
@@ -247,6 +258,7 @@
       #     ... #install-iso -- /dev/nvme0n1p5
       # In partition mode the existing ESP is reused and only the chosen
       # partition is wiped.
+      # DRY_RUN=1 prints the plan without touching anything.
       isoInstaller = pkgs.writeShellScriptBin "nixos-install-iso" ''
         export PATH="${
           pkgs.lib.makeBinPath [
@@ -269,6 +281,8 @@
 
         ${syncConfig}
 
+        DRY_RUN="''${DRY_RUN:-0}"
+
         if [ "$(id -u)" -ne 0 ]; then
           echo "Run as root: sudo nix --extra-experimental-features 'nix-command flakes' run github:SPdrErgo/nixos-config#install-iso -- /dev/vda" >&2
           exit 1
@@ -281,7 +295,12 @@
           exit 1
         fi
 
-        umount -R /mnt 2>/dev/null || true
+        for tool in lsblk blkid readlink awk sed grep wipefs parted mkfs.fat mkfs.btrfs btrfs cryptsetup git curl timeout mktemp; do
+          if ! command -v "$tool" >/dev/null 2>&1; then
+            echo "Missing required tool: $tool" >&2
+            exit 1
+          fi
+        done
 
         TARGET=""
         if [ "$#" -ge 1 ]; then
@@ -299,11 +318,13 @@
           echo "Not a block device: $TARGET" >&2
           exit 1
         fi
+        TARGET=$(readlink -f "$TARGET")
 
         MODE=""
         DISK="$TARGET"
         ESP_DEV=""
         ROOT_SRC=""
+        ESP_TYPE_GUID="c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
 
         TARGET_TYPE=$(lsblk -dno TYPE "$TARGET" 2>/dev/null || true)
         case "$TARGET_TYPE" in
@@ -315,31 +336,43 @@
               DISK="/dev/$PKNAME"
             fi
 
-            # Reuse an existing FAT32 EFI partition on the same disk.
-            ESP_HINT=$(lsblk -rno NAME,FSTYPE "$DISK" | awk '$2 == "vfat" { print "/dev/" $1; exit }')
+            # Suggest the EFI System Partition by GPT partition type, not just
+            # by "some vfat partition".
+            ESP_HINT=$(lsblk -rno NAME,PARTTYPE "$DISK" | awk -v g="$ESP_TYPE_GUID" 'tolower($2) == g { print "/dev/" $1; exit }')
             if [ -n "$ESP_HINT" ]; then
               read -r -p "EFI system partition (NOT formatted) [$ESP_HINT]: " ans
-              ESP_DEV=${ans:-$ESP_HINT}
+              ESP_DEV=''${ans:-$ESP_HINT}
             else
-              read -r -p "EFI system partition (FAT32, NOT formatted): " ESP_DEV
+              read -r -p "EFI system partition (ESP, FAT32, NOT formatted): " ESP_DEV
             fi
 
             if [ ! -b "$ESP_DEV" ]; then
               echo "Not a block device: $ESP_DEV" >&2
               exit 1
             fi
+            ESP_DEV=$(readlink -f "$ESP_DEV")
             if [ "$ESP_DEV" = "$ROOT_SRC" ]; then
               echo "ESP and root partition must be different devices." >&2
               exit 1
             fi
+            ESP_PARTTYPE=$(lsblk -dno PARTTYPE "$ESP_DEV" 2>/dev/null | tr 'A-Z' 'a-z' || true)
+            if [ -n "$ESP_PARTTYPE" ] && [ "$ESP_PARTTYPE" != "$ESP_TYPE_GUID" ]; then
+              echo "$ESP_DEV is not an EFI System Partition (GPT type: $ESP_PARTTYPE)." >&2
+              echo "Expected GPT type: $ESP_TYPE_GUID." >&2
+              exit 1
+            fi
             ESP_TYPE=$(blkid -s TYPE -o value "$ESP_DEV" 2>/dev/null || true)
             if [ "$ESP_TYPE" != vfat ]; then
-              echo "$ESP_DEV is not FAT32 (detected: ${ESP_TYPE:-unknown})." >&2
+              echo "$ESP_DEV is not FAT32 (detected: ''${ESP_TYPE:-unknown})." >&2
               exit 1
             fi
             ESP_SIZE_MB=$(( $(lsblk -bno SIZE "$ESP_DEV") / 1024 / 1024 ))
             if [ "$ESP_SIZE_MB" -lt 300 ]; then
-              echo "Warning: $ESP_DEV is only ${ESP_SIZE_MB} MiB; kernels may not fit." >&2
+              echo "Warning: $ESP_DEV is only ''${ESP_SIZE_MB} MiB; kernels may not fit." >&2
+            fi
+            if [ -n "$(ls /sys/class/block/"$(basename "$ESP_DEV")"/holders 2>/dev/null)" ]; then
+              echo "Refusing: $ESP_DEV is in use (holders present)." >&2
+              exit 1
             fi
             ;;
           disk)
@@ -350,41 +383,45 @@
             esac
             ;;
           *)
-            echo "Refusing: cannot classify $TARGET as a disk or a partition (type: '${TARGET_TYPE:-unknown}')." >&2
+            echo "Refusing: cannot classify $TARGET as a disk or a partition (type: '$(printf '%s' "$TARGET_TYPE")')." >&2
             exit 1
             ;;
         esac
 
-        if lsblk -no MOUNTPOINTS "$DISK" 2>/dev/null | grep -q '[^[:space:]]'; then
-          echo "Refusing: something from $DISK is mounted (live medium?)." >&2
+        if [ "$MODE" = partition ] && [ -n "$(ls /sys/class/block/"$(basename "$ROOT_SRC")"/holders 2>/dev/null)" ]; then
+          echo "Refusing: $ROOT_SRC is in use (holders present, e.g. LVM/LUKS/dm)." >&2
           exit 1
         fi
-        if [ "$MODE" = partition ] && lsblk -no MOUNTPOINTS "$ROOT_SRC" 2>/dev/null | grep -q '[^[:space:]]'; then
-          echo "Refusing: $ROOT_SRC is mounted." >&2
-          exit 1
+
+        if [ "$DRY_RUN" != 1 ]; then
+          umount -R /mnt 2>/dev/null || true
+          if lsblk -no MOUNTPOINTS "$DISK" 2>/dev/null | grep -q '[^[:space:]]'; then
+            echo "Refusing: something from $DISK is mounted (live medium?)." >&2
+            exit 1
+          fi
+          if [ "$MODE" = partition ] && lsblk -no MOUNTPOINTS "$ROOT_SRC" 2>/dev/null | grep -q '[^[:space:]]'; then
+            echo "Refusing: $ROOT_SRC is mounted." >&2
+            exit 1
+          fi
+        else
+          echo "DRY RUN: not unmounting /mnt and not checking mounts (nothing is changed)."
         fi
 
         if [ "$MODE" = disk ]; then
           echo "This will ERASE $DISK and install NixOS (new ESP + btrfs root)."
         else
           echo "Current layout of $DISK:"
-          lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS "$DISK"
+          lsblk -o NAME,SIZE,FSTYPE,PARTTYPE,LABEL,MOUNTPOINTS "$DISK"
           echo
           echo "This will ERASE only $ROOT_SRC:"
           lsblk -no NAME,SIZE,FSTYPE,LABEL "$ROOT_SRC"
           echo "EFI partition $ESP_DEV will be reused as-is (Windows/other bootloaders kept):"
-          lsblk -no NAME,SIZE,FSTYPE,LABEL "$ESP_DEV"
-        fi
-        read -r -p "Type YES to continue: " ans
-        if [ "$ans" != YES ]; then
-          echo "aborted"
-          exit 1
+          lsblk -no NAME,SIZE,FSTYPE,PARTTYPE,LABEL "$ESP_DEV"
         fi
 
-        # Preview without touching anything:  sudo DRY_RUN=1 nix run ...#install-iso -- /dev/sdX
-        if [ "${DRY_RUN:-0}" = 1 ]; then
+        if [ "$DRY_RUN" = 1 ]; then
           echo
-          echo "DRY RUN — nothing will be changed. Planned actions:"
+          echo "DRY RUN - nothing will be changed. Planned actions:"
           if [ "$MODE" = disk ]; then
             echo "  wipefs -a $DISK"
             echo "  parted -s $DISK mklabel gpt"
@@ -399,8 +436,14 @@
             echo "  mount $ESP_DEV /mnt/boot       # ESP reused, not formatted"
             echo "  parted is NOT used, partition table untouched"
           fi
-          echo "  nixos-generate-config + nixos-install + chpasswd"
+          echo "  (optional LUKS) + nixos-generate-config + nixos-install + chpasswd"
           exit 0
+        fi
+
+        read -r -p "Type YES to continue: " ans
+        if [ "$ans" != YES ]; then
+          echo "aborted"
+          exit 1
         fi
 
         read -r -p "Encrypt the root partition with LUKS? [y/N]: " ans
@@ -422,6 +465,18 @@
         ROOT_PASS=$(read_password "Root password")
         USER_PASS=$(read_password "Password for $USER_NAME")
 
+        ROOT_DEV="$ROOT_SRC"
+        LUKS_NAME=""
+
+        # On failure/exit: unmount and close LUKS, never leave stale mappings.
+        cleanup() {
+          umount -R /mnt 2>/dev/null || true
+          if [ -n "''${LUKS_NAME:-}" ]; then
+            cryptsetup close "$LUKS_NAME" 2>/dev/null || true
+          fi
+        }
+        trap cleanup EXIT
+
         if [ "$MODE" = disk ]; then
           # Defense in depth: never run parted on a partition node, even if
           # the target somehow got misclassified above.
@@ -441,8 +496,6 @@
           wipefs -a "$ROOT_SRC" >/dev/null
         fi
 
-        ROOT_DEV="$ROOT_SRC"
-        LUKS_NAME=""
         if [ "$ENCRYPT" = yes ]; then
           while :; do
             read -r -s -p "LUKS passphrase: " luks1
@@ -458,8 +511,9 @@
             fi
             echo "Passphrases do not match." >&2
           done
-          LUKS_NAME="luks-$(blkid -s UUID -o value "$ROOT_SRC")"
           printf '%s' "$luks1" | cryptsetup luksFormat --type luks2 --batch-mode --label cryptroot --key-file - "$ROOT_SRC"
+          # The LUKS UUID only exists after luksFormat.
+          LUKS_NAME="luks-$(cryptsetup luksUUID "$ROOT_SRC")"
           printf '%s' "$luks1" | cryptsetup open --type luks2 --key-file - "$ROOT_SRC" "$LUKS_NAME"
           unset luks1 luks2
           ROOT_DEV="/dev/mapper/$LUKS_NAME"
@@ -488,6 +542,7 @@
 
         sync_config /mnt/etc/nixos
         cp "$HW" /mnt/etc/nixos/hardware-configuration.nix
+        rm -f "$HW"
         printf '{ username = "%s"; }\n' "$USER_NAME" > /mnt/etc/nixos/user-local.nix
 
         SUBS=$(bash "$SRC/scripts/nix-caches.sh" 2>/dev/null || true)
@@ -506,23 +561,16 @@
           --option connect-timeout 15 \
           --option download-attempts 3
 
-        /run/current-system/sw/bin/nixos-enter --root /mnt -c "chown -R $USER_NAME:users /etc/nixos; ln -sfn /etc/nixos /home/$USER_NAME/nixos-config; chown -h $USER_NAME:users /home/$USER_NAME/nixos-config" || true
+        /run/current-system/sw/bin/nixos-enter --root /mnt -c "chown -R $USER_NAME:users /etc/nixos; ln -sfn /etc/nixos /home/$USER_NAME/nixos-config; chown -h $USER_NAME:users /home/$USER_NAME/nixos-config"
 
-        # Set both passwords explicitly. chpasswd reads from stdin, so no TTY
-        # tricks with `passwd` inside the chroot are needed.
-        PWFILE=/mnt/root/.nixos-install-pw
-        {
-          printf 'root:%s\n' "$ROOT_PASS"
-          printf '%s:%s\n' "$USER_NAME" "$USER_PASS"
-        } > "$PWFILE"
-        chmod 600 "$PWFILE"
-        /run/current-system/sw/bin/nixos-enter --root /mnt -c "chpasswd < /root/.nixos-install-pw"
-        rm -f "$PWFILE"
+        # Passwords go through stdin to chpasswd; nothing is written to disk.
+        printf 'root:%s\n%s:%s\n' "$ROOT_PASS" "$USER_NAME" "$USER_PASS" \
+          | /run/current-system/sw/bin/nixos-enter --root /mnt -c "chpasswd"
         unset ROOT_PASS USER_PASS
 
         umount -R /mnt
         if [ -n "$LUKS_NAME" ]; then
-          cryptsetup close "$LUKS_NAME" || true
+          cryptsetup close "$LUKS_NAME"
         fi
         echo "Installed. Remove the ISO and reboot."
       '';

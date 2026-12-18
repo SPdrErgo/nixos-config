@@ -3,7 +3,14 @@
 # Useful before the first `nixos-rebuild switch`, when /etc/nix/nix.conf
 # doesn't yet contain the substituters from configuration.nix.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+cd "$SCRIPT_DIR/.."
+
+# Untrusted users cannot override substituters/trusted-public-keys; build as
+# root so the cache options below actually apply.
+if [ "$(id -u)" -ne 0 ]; then
+  exec sudo -- "$SCRIPT_DIR/$(basename "$0")" "$@"
+fi
 
 SUBS=$(bash scripts/nix-caches.sh 2>/dev/null || true)
 KEYS=$(bash scripts/nix-caches.sh --keys 2>/dev/null || true)

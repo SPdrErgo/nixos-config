@@ -117,15 +117,14 @@
   # Niri (Wayland session, started by the `ly` display manager).
   programs.niri.enable = true;
 
-  # Let members of `wheel` mount/unlock disks via udisks2 without a polkit
-  # password prompt (udiskie/Thunar). Narrower than blanket allow-all.
+  # Let active local members of `wheel` mount/unlock disks via udisks2 without
+  # a polkit password prompt. Only non-system udisks2 actions: internal
+  # (system) partitions still require authentication.
   security.polkit.extraConfig = ''
     polkit.addRule(function(action, subject) {
-      if (subject.isInGroup("wheel") &&
+      if (subject.local && subject.active && subject.isInGroup("wheel") &&
           (action.id == "org.freedesktop.udisks2.filesystem-mount" ||
-           action.id == "org.freedesktop.udisks2.filesystem-mount-system" ||
-           action.id == "org.freedesktop.udisks2.encrypted-unlock" ||
-           action.id == "org.freedesktop.udisks2.encrypted-unlock-system")) {
+           action.id == "org.freedesktop.udisks2.encrypted-unlock")) {
         return polkit.Result.YES;
       }
     });
@@ -214,10 +213,9 @@
       "ca-derivations"
     ];
     auto-optimise-store = true;
-    trusted-users = [
-      "root"
-      username
-    ];
+    # Only root is trusted. The desktop user rebuilds via sudo (rebuild.sh);
+    # scripts/cached-build.sh re-executes itself with sudo when needed.
+    trusted-users = [ "root" ];
 
     # Binary caches. Nix tries them in priority order and moves to the next
     # one when a mirror is down; Yandex usually works from Russia, SJTU is a
