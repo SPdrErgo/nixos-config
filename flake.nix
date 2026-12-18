@@ -615,25 +615,35 @@
             ;
         };
 
-        modules = [
-          ./configuration.nix
+        modules =
+          [
+            ./configuration.nix
 
-          home-manager.nixosModules.home-manager
-          {
-            home-manager.useGlobalPkgs = true;
-            home-manager.useUserPackages = true;
-            home-manager.backupFileExtension = "hm-backup";
-            home-manager.extraSpecialArgs = { inherit username theme themeName; };
-            home-manager.users.${username} = {
-              imports = [
-                inputs.niri.homeModules.config
-                inputs.noctalia.homeModules.default
-                inputs.zen-browser.homeModules.default
-                ./home.nix
-              ];
+            home-manager.nixosModules.home-manager
+            {
+              home-manager.useGlobalPkgs = true;
+              home-manager.useUserPackages = true;
+              home-manager.backupFileExtension = "hm-backup";
+              home-manager.extraSpecialArgs = { inherit username theme themeName; };
+              home-manager.users.${username} = {
+                imports = [
+                  inputs.niri.homeModules.config
+                  inputs.noctalia.homeModules.default
+                  inputs.zen-browser.homeModules.default
+                  ./home.nix
+                ];
+              };
+            }
+          ]
+          ++ nixpkgs.lib.optional (!builtins.pathExists ./hardware-configuration.nix) {
+            # Fresh checkout / CI: no generated hardware-configuration.nix.
+            # Real machines always have it (installer / nixos-generate-config),
+            # so this minimal root is only used for evaluation without it.
+            fileSystems."/" = {
+              device = "/dev/null";
+              fsType = "ext4";
             };
-          }
-        ];
+          };
       };
     };
 }
