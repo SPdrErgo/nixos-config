@@ -12,6 +12,12 @@
   ...
 }:
 
+let
+  # install-iso touches ./install-minimal.nix before the first nixos-install
+  # and removes it afterwards: the initial system is built without the heavy
+  # profiles and nix-security-box, and the next `rebuild` downloads the full set.
+  minimal = builtins.pathExists ./install-minimal.nix;
+in
 {
   imports = [
     ./modules/profiles/dev.nix
@@ -19,6 +25,8 @@
     ./modules/profiles/winapps.nix
     ./modules/profiles/happ.nix
     ./modules/profiles/ctf.nix
+  ]
+  ++ lib.optionals (!minimal) [
     ./modules/nix-security-box/windows.nix
     ./modules/nix-security-box/generic.nix
     ./modules/nix-security-box/ldap.nix
@@ -28,13 +36,14 @@
   # --- Profiles -----------------------------------------------------------
   # Toggle optional package sets here. Disable a profile to rebuild without
   # those packages at all (they leave the system closure on the next switch).
+  # During the first install (minimal marker present) everything is off.
   profiles = {
-    dev.enable = true;
-    office.enable = true;
-    winapps.enable = true;
-    happ.enable = true;
-    ctf.enable = true;
-    ctf.heavy.enable = true;
+    dev.enable = !minimal;
+    office.enable = !minimal;
+    winapps.enable = !minimal;
+    happ.enable = !minimal;
+    ctf.enable = !minimal;
+    ctf.heavy.enable = !minimal;
   };
 
   # --- Boot ---------------------------------------------------------------

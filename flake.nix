@@ -545,6 +545,11 @@
         rm -f "$HW"
         printf '{ username = "%s"; }\n' "$USER_NAME" > /mnt/etc/nixos/user-local.nix
 
+        # Minimal first install: configuration.nix disables the heavy profiles
+        # while this marker exists. It is removed after nixos-install succeeds,
+        # so the first `rebuild` downloads the full profile set.
+        touch /mnt/etc/nixos/install-minimal.nix
+
         SUBS=$(bash "$SRC/scripts/nix-caches.sh" 2>/dev/null || true)
         if [ -z "$SUBS" ]; then
           SUBS="https://cache.nixos.org"
@@ -560,6 +565,10 @@
           --option trusted-public-keys "${cacheKeys}" \
           --option connect-timeout 15 \
           --option download-attempts 3
+
+        # Minimal install finished: drop the marker so the next rebuild
+        # installs the full profile set.
+        rm -f /mnt/etc/nixos/install-minimal.nix
 
         /run/current-system/sw/bin/nixos-enter --root /mnt -c "chown -R $USER_NAME:users /etc/nixos; ln -sfn /etc/nixos /home/$USER_NAME/nixos-config; chown -h $USER_NAME:users /home/$USER_NAME/nixos-config"
 

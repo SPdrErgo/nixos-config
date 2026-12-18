@@ -166,6 +166,13 @@ mount /dev/nvme0n1p1 /mnt/boot     # существующий ESP, без фор
 
 `parted` и `mkfs.fat` в этом режиме **не вызываются вообще** — таблица разделов не меняется.
 
+**Минимальная первая установка.** `install-iso` создаёт в `/mnt/etc/nixos` маркер
+`install-minimal.nix`; пока он есть, `configuration.nix` держит профили (`dev`, `office`,
+`winapps`, `happ`, `ctf`, `ctf.heavy`) и `nix-security-box` выключенными — ставится только
+базовый набор (niri/noctalia/home). После успешного `nixos-install` маркер удаляется, поэтому
+первый же `rebuild`/`update` докачивает полный набор из кеша. Если полный набор нужен сразу
+при установке — удали `/mnt/etc/nixos/install-minimal.nix` перед `nixos-install`.
+
 Скрипт спрашивает:
 
 1. `Type YES to continue` — подтверждение (в режиме раздела показывается текущая разметка диска);
