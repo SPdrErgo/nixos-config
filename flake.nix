@@ -1,4 +1,4 @@
-﻿{
+{
   description = "NixOS 26.05 reference config (niri + home-manager)";
 
   inputs = {
