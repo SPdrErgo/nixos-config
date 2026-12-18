@@ -601,6 +601,10 @@
         '';
 
       nixosConfigurations.nixos = nixpkgs.lib.nixosSystem {
+        # Host platform normally comes from hardware-configuration.nix, which
+        # is not in git; set it here so the flake also evaluates without it
+        # (CI, fresh checkout).
+        system = "x86_64-linux";
         specialArgs = {
           inherit
             inputs
